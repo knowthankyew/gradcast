@@ -1,6 +1,6 @@
 <!-- diagram-meta
-  last-validated: 2026-11-24
-  validated-commit: 86cea75
+  last-validated: 2026-12-22
+  validated-commit: 1275450
   covers: [src/**, lakehouse/**]
   generated-by: manual
 -->
