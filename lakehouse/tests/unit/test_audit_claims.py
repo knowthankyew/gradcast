@@ -237,16 +237,64 @@ class TestGradCastAuditClaims(unittest.TestCase):
 
         with unittest.mock.patch(
             "lakehouse.scripts.audit_claims.run_all_audits",
-            side_effect=lambda **kwargs: run_all_audits(
-                **kwargs, brief_file_override=REPO_ROOT / "__nonexistent_brief__.md"
-            ),
-        ):
+            return_value=([], False),
+        ) as mock_pass:
             self.assertEqual(audit_main([]), 0)
+            mock_pass.assert_called_once_with(require_brief=False, repo_root=REPO_ROOT)
         with unittest.mock.patch(
             "lakehouse.scripts.audit_claims.run_all_audits",
             return_value=(["synthetic violation"], False),
-        ):
+        ) as mock_fail:
             self.assertEqual(audit_main([]), 1)
+            mock_fail.assert_called_once_with(require_brief=False, repo_root=REPO_ROOT)
+
+    def test_run_all_audits_wiring_against_isolated_temp_repo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel in (
+                "README.md",
+                "NOTICE.md",
+                "Directory.Build.props",
+                "Directory.Packages.props",
+                "Dockerfile",
+                "docs/SCHEMA.md",
+                "docs/ARCHITECTURE.md",
+                "src/data/SqliteDatabaseInitializer.cs",
+                "src/data/GradCast.Data.csproj",
+                "src/api/Endpoints/ScenarioEndpoints.cs",
+                "src/api/Program.cs",
+                "src/api/GradCast.Api.csproj",
+                "lakehouse/src/pipelines/bronze_ingest.py",
+                "lakehouse/src/pipelines/silver_transform.py",
+                "lakehouse/src/pipelines/gold_modeling.py",
+                "lakehouse/src/pipelines/views.py",
+                "lakehouse/src/pipelines/export_sqlite.py",
+                "lakehouse/terraform/access_control.tf",
+            ):
+                dst = root / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(REPO_ROOT / rel, dst)
+
+            errors, brief_checked = run_all_audits(
+                require_brief=False,
+                repo_root=root,
+                brief_file_override=root / "__nonexistent_brief__.md",
+            )
+            self.assertFalse(brief_checked)
+            self.assertEqual(errors, [], f"Expected 0 errors on isolated temp repo copy, got: {errors}")
+
+            # Verify wiring catches a regression in the isolated temp copy
+            readme = root / "README.md"
+            readme.write_text(
+                readme.read_text(encoding="utf-8") + "\nThis system is bulletproof.\n",
+                encoding="utf-8",
+            )
+            errors_after, _ = run_all_audits(
+                require_brief=False,
+                repo_root=root,
+                brief_file_override=root / "__nonexistent_brief__.md",
+            )
+            self.assertTrue(any("bullet-?proof" in e for e in errors_after))
 
 
 if __name__ == "__main__":

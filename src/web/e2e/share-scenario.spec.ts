@@ -61,8 +61,15 @@ test.describe('Scenario Sharing and URL Sync', () => {
     await expect(shareBtn).toBeVisible()
     await shareBtn.click()
 
-    // Verify confirmation snackbar
+    // Verify confirmation snackbar and real clipboard URL parameters
     await expect(page.getByText('Scenario link copied to clipboard!')).toBeVisible()
+    const copied = await page.evaluate(() => navigator.clipboard.readText())
+    const copiedUrl = new URL(copied)
+    expect(copiedUrl.pathname).toBe('/scenario')
+    expect(copiedUrl.searchParams.get('school')).toBe('1001')
+    expect(copiedUrl.searchParams.get('cip')).toBe('11.0701')
+    expect(copiedUrl.searchParams.get('cbsa')).toBe('12420')
+    expect(copiedUrl.searchParams.get('housing')).toBe('2bed')
   })
 
   test('hydrates complete scenario directly from shared URL query params', async ({ page }) => {
@@ -101,5 +108,12 @@ test.describe('Scenario Sharing and URL Sync', () => {
     await copyBtn.click()
 
     await expect(page.getByText('Scenario link copied to clipboard!')).toBeVisible()
+    const copied = await page.evaluate(() => navigator.clipboard.readText())
+    const copiedUrl = new URL(copied)
+    expect(copiedUrl.pathname).toBe('/scenario')
+    expect(copiedUrl.searchParams.get('school')).toBe('1001')
+    expect(copiedUrl.searchParams.get('cip')).toBe('11.0701')
+    expect(copiedUrl.searchParams.get('cbsa')).toBe('12420')
+    expect(copiedUrl.searchParams.get('housing')).toBe('1bed')
   })
 })

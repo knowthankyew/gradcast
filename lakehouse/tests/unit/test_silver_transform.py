@@ -4,6 +4,7 @@ Compatible with both pytest and python -m unittest.
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 import unittest
@@ -160,9 +161,12 @@ class TestSilverTransform(unittest.TestCase):
         actual_fields = {f.name for f in SCENARIO_JSON_SCHEMA.fields}
         self.assertEqual(actual_fields, expected_fields)
 
-    @unittest.skipIf(DataFrame is None, "PySpark not installed in local environment")
     def test_parse_and_cleanse_scenarios_pyspark(self):
         """Verify parse_and_cleanse_scenarios with real SparkSession when PySpark is available."""
+        if DataFrame is None:
+            if os.environ.get("CI") and not os.environ.get("GRADCAST_ALLOW_NO_PYSPARK"):
+                self.fail("PySpark is required in CI (set GRADCAST_ALLOW_NO_PYSPARK=1 to override)")
+            self.skipTest("PySpark not installed locally (set CI=1 or install pyspark)")
         from pyspark.sql import SparkSession
         spark = SparkSession.builder.master("local[1]").appName("SilverTransformTest").getOrCreate()
         try:

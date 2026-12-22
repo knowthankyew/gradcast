@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using GradCast.Api.Data;
 using GradCast.Api.Endpoints;
 using GradCast.Api.Models;
@@ -41,24 +42,53 @@ public class ScenarioEndpointValidationTests
         Assert.Null(error);
     }
 
+    private static readonly JsonSerializerOptions ProblemJsonOptions = new(JsonSerializerDefaults.Web);
+
+    private static async Task AssertValidationFailureAsync(
+        IResult? error,
+        string expectedTitle,
+        string expectedDetailSubstring)
+    {
+        Assert.NotNull(error);
+
+        var httpContext = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider()
+        };
+        httpContext.Response.Body = new MemoryStream();
+
+        await error!.ExecuteAsync(httpContext);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, httpContext.Response.StatusCode);
+        Assert.StartsWith("application/problem+json", httpContext.Response.ContentType);
+
+        httpContext.Response.Body.Position = 0;
+        var problem = await JsonSerializer.DeserializeAsync<ProblemDetails>(httpContext.Response.Body, ProblemJsonOptions);
+        Assert.NotNull(problem);
+        Assert.Equal(StatusCodes.Status400BadRequest, problem!.Status);
+        Assert.Equal(expectedTitle, problem.Title);
+        Assert.NotNull(problem.Detail);
+        Assert.Contains(expectedDetailSubstring, problem.Detail);
+    }
+
     [Theory]
     [InlineData(-1)]
     [InlineData(-1000)]
-    public void NegativeSalary_IsRejected(int negativeSalary)
+    public async Task NegativeSalary_IsRejected(int negativeSalary)
     {
         var request = CreateValidRequest() with { ReportedAnnualSalary = negativeSalary };
         var error = ScenarioEndpoints.ValidateShareRequest(request);
-        Assert.NotNull(error);
+        await AssertValidationFailureAsync(error, "Invalid salary", "Reported annual salary must be between");
     }
 
     [Theory]
     [InlineData(-20_001)]
     [InlineData(-50_000)]
-    public void DisposableBelowNegativeTwentyThousand_IsRejected(int severeNegativeDisposable)
+    public async Task DisposableBelowNegativeTwentyThousand_IsRejected(int severeNegativeDisposable)
     {
         var request = CreateValidRequest() with { MonthlyDisposable = severeNegativeDisposable };
         var error = ScenarioEndpoints.ValidateShareRequest(request);
-        Assert.NotNull(error);
+        await AssertValidationFailureAsync(error, "Invalid disposable income", "Monthly disposable income must be between");
     }
 
     [Fact]
@@ -76,86 +106,86 @@ public class ScenarioEndpointValidationTests
     }
 
     [Fact]
-    public void NegativeTakeHomePay_IsRejected()
+    public async Task NegativeTakeHomePay_IsRejected()
     {
         var request = CreateValidRequest() with { MonthlyNetTakeHome = -1, MonthlyDisposable = -2_101 };
         var error = ScenarioEndpoints.ValidateShareRequest(request);
-        Assert.NotNull(error);
+        await AssertValidationFailureAsync(error, "Invalid take-home pay", "Monthly net take-home pay must be between");
     }
 
     [Fact]
-    public void NegativeRent_IsRejected()
+    public async Task NegativeRent_IsRejected()
     {
         var request = CreateValidRequest() with { MonthlyRent = -1, MonthlyDisposable = 4_901 };
         var error = ScenarioEndpoints.ValidateShareRequest(request);
-        Assert.NotNull(error);
+        await AssertValidationFailureAsync(error, "Invalid rent", "Monthly rent must be between");
     }
 
     [Fact]
-    public void NegativeLoanPayment_IsRejected()
+    public async Task NegativeLoanPayment_IsRejected()
     {
         var request = CreateValidRequest() with { MonthlyLoanPayment = -1, MonthlyDisposable = 3_401 };
         var error = ScenarioEndpoints.ValidateShareRequest(request);
-        Assert.NotNull(error);
+        await AssertValidationFailureAsync(error, "Invalid loan payment", "Monthly loan payment must be between");
     }
 
     [Fact]
-    public void InconsistentDisposable_IsRejected()
+    public async Task InconsistentDisposable_IsRejected()
     {
         var request = CreateValidRequest() with { MonthlyDisposable = 9_999 };
         var error = ScenarioEndpoints.ValidateShareRequest(request);
-        Assert.NotNull(error);
+        await AssertValidationFailureAsync(error, "Inconsistent financials", "Monthly disposable must equal net take-home minus rent and loan payment.");
     }
 
     [Theory]
     [InlineData(0)]
     [InlineData(-5)]
-    public void InvalidSchoolId_IsRejected(int invalidSchoolId)
+    public async Task InvalidSchoolId_IsRejected(int invalidSchoolId)
     {
         var request = CreateValidRequest() with { SchoolId = invalidSchoolId };
         var error = ScenarioEndpoints.ValidateShareRequest(request);
-        Assert.NotNull(error);
+        await AssertValidationFailureAsync(error, "Invalid school ID", "A valid school ID is required.");
     }
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void MissingCipCode_IsRejected(string? invalidCip)
+    public async Task MissingCipCode_IsRejected(string? invalidCip)
     {
         var request = CreateValidRequest() with { CipCode = invalidCip! };
         var error = ScenarioEndpoints.ValidateShareRequest(request);
-        Assert.NotNull(error);
+        await AssertValidationFailureAsync(error, "Invalid CIP code", "CIP code must be in 2-digit (XX) or 6-digit (XX.XXXX) format.");
     }
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void MissingCbsaCode_IsRejected(string? invalidCbsa)
+    public async Task MissingCbsaCode_IsRejected(string? invalidCbsa)
     {
         var request = CreateValidRequest() with { CbsaCode = invalidCbsa! };
         var error = ScenarioEndpoints.ValidateShareRequest(request);
-        Assert.NotNull(error);
+        await AssertValidationFailureAsync(error, "Invalid CBSA code", "CBSA code must be a 5-digit numeric identifier.");
     }
 
     [Theory]
     [InlineData(0)]
     [InlineData(7)]
-    public void InvalidCredentialLevel_IsRejected(int invalidCredential)
+    public async Task InvalidCredentialLevel_IsRejected(int invalidCredential)
     {
         var request = CreateValidRequest() with { CredentialLevel = invalidCredential };
         var error = ScenarioEndpoints.ValidateShareRequest(request);
-        Assert.NotNull(error);
+        await AssertValidationFailureAsync(error, "Invalid credential level", "Credential level must be between 1 and 6.");
     }
 
     [Fact]
-    public void OverlyLongScenarioTitle_IsRejected()
+    public async Task OverlyLongScenarioTitle_IsRejected()
     {
         var longTitle = new string('A', 61);
         var request = CreateValidRequest() with { ScenarioTitle = longTitle };
         var error = ScenarioEndpoints.ValidateShareRequest(request);
-        Assert.NotNull(error);
+        await AssertValidationFailureAsync(error, "Invalid scenario title", "Scenario title cannot exceed 60 characters.");
     }
 }
 

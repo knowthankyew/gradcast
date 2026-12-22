@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using GradCast.Api.Endpoints;
 using GradCast.Api.Models;
 using GradCast.Api.Services;
@@ -15,14 +16,32 @@ namespace GradCast.Api.Tests;
 public class FinanceEndpointValidationContractTests
 {
     [Fact]
-    public void FinanceEndpointValidationFailureKeepsAStableProblemShape()
+    public async Task FinanceEndpointValidationFailureKeepsAStableProblemShape()
     {
         var request = new LoanPaymentRequest(-1m, 0.02m, null);
         var error = FinanceEndpoints.ValidateLoanRequest(request);
 
         Assert.NotNull(error);
-        var result = error as IResult;
-        Assert.NotNull(result);
+        var httpContext = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider()
+        };
+        httpContext.Response.Body = new MemoryStream();
+
+        await error!.ExecuteAsync(httpContext);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, httpContext.Response.StatusCode);
+        Assert.StartsWith("application/problem+json", httpContext.Response.ContentType);
+
+        httpContext.Response.Body.Position = 0;
+        var problem = await JsonSerializer.DeserializeAsync<ProblemDetails>(
+            httpContext.Response.Body,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.NotNull(problem);
+        Assert.Equal(StatusCodes.Status400BadRequest, problem!.Status);
+        Assert.Equal("Invalid principal", problem.Title);
+        Assert.NotNull(problem.Detail);
+        Assert.Contains("Loan principal must be between $0 and $1,000,000.", problem.Detail);
     }
 }
 
